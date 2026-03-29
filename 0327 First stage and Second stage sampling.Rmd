@@ -1,6 +1,6 @@
 ---
 title: "First and second stage sampling 0318"
-author: "Ruisi Ma"
+author: "Ruisi Ma and Félix Báez"
 date: "2026-03-18"
 output:
   pdf_document:
@@ -26,8 +26,8 @@ library(sampling)
 library(purrr)
 
 ## 1. Read data
-file_path <- "C:/Users/lenovo/Desktop/745 code/Detroit MI_Updated.xlsx"
-
+file_path <- "Detroit MI.xlsx"
+# file_path <- "C:/Users/lenovo/Desktop/745 code/Detroit MI_Updated.xlsx"
 tract_raw <- read_excel(file_path, sheet = "Tract")
 bg_raw    <- read_excel(file_path, sheet = "BlockGroup")
 
@@ -360,16 +360,16 @@ sample_out <- psu_sample %>%
 # Documentation of links used for tract-level combining
 combine_out <- combine_map
 
-write.csv(frame_out, "FRAME1_first_stage_combined.csv", row.names = FALSE)
-write.csv(sample_out, "SAMPLE_first_stage_PSU_combined.csv", row.names = FALSE)
-write.csv(combine_out, "TRACT_COMBINING_MAP.csv", row.names = FALSE)
+# write.csv(frame_out, "FRAME1_first_stage_combined.csv", row.names = FALSE)
+# write.csv(sample_out, "SAMPLE_first_stage_PSU_combined.csv", row.names = FALSE)
+# write.csv(combine_out, "TRACT_COMBINING_MAP.csv", row.names = FALSE)
 
 # QC outputs
-write.csv(tract_zero_mos, "QC_zero_MOS_tracts_excluded.csv", row.names = FALSE)
-write.csv(combine_candidates, "QC_initial_small_tract_candidates.csv", row.names = FALSE)
-write.csv(qc_combined_fail_qi, "QC_after_combining_fail_qi.csv", row.names = FALSE)
-write.csv(qc_combined_fail_pi, "QC_after_combining_fail_pi.csv", row.names = FALSE)
-write.csv(qc_combined_small_weights, "QC_after_combining_weights.csv", row.names = FALSE)
+# write.csv(tract_zero_mos, "QC_zero_MOS_tracts_excluded.csv", row.names = FALSE)
+# write.csv(combine_candidates, "QC_initial_small_tract_candidates.csv", row.names = FALSE)
+# write.csv(qc_combined_fail_qi, "QC_after_combining_fail_qi.csv", row.names = FALSE)
+# write.csv(qc_combined_fail_pi, "QC_after_combining_fail_pi.csv", row.names = FALSE)
+# write.csv(qc_combined_small_weights, "QC_after_combining_weights.csv", row.names = FALSE)
 
 ## ---------------------------
 ## Summary output
@@ -391,7 +391,7 @@ summary_out <- data.frame(
 )
 
 print(summary_out)
-write.csv(summary_out, "SUMMARY_first_stage_combined.csv", row.names = FALSE)
+# write.csv(summary_out, "SUMMARY_first_stage_combined.csv", row.names = FALSE)
 ```
 
 ```{r}
@@ -710,29 +710,137 @@ SAMPLE2_second_stage <- sample2_out %>%
   ) %>%
   arrange(PSU_ID, SSU_ID)
 
-write.csv(FRAME2_second_stage,
-          "FRAME2_second_stage_BG.csv",
-          row.names = FALSE)
+# write.csv(FRAME2_second_stage,
+#           "FRAME2_second_stage_BG.csv",
+#           row.names = FALSE)
+# 
+# write.csv(SAMPLE2_second_stage,
+#           "SAMPLE2_second_stage_selected_BG.csv",
+#           row.names = FALSE)
+# 
+# write.csv(bg_combine_out,
+#           "BG_COMBINING_MAP_second_stage.csv",
+#           row.names = FALSE)
+# 
+# write.csv(qc2_required,
+#           "QC_second_stage_required.csv",
+#           row.names = FALSE)
+# 
+# write.csv(qc2_deterministic_only,
+#           "QC_second_stage_deterministic_PSUs.csv",
+#           row.names = FALSE)
+# 
+# write.csv(summary_second_stage,
+#           "SUMMARY_second_stage.csv",
+#           row.names = FALSE)
+```
 
-write.csv(SAMPLE2_second_stage,
-          "SAMPLE2_second_stage_selected_BG.csv",
-          row.names = FALSE)
+```{r}
+# Stage 3: Person-level sampling rates within selected BGs
+# Félix Báez-Santiago
+set.seed(-77)
 
-write.csv(bg_combine_out,
-          "BG_COMBINING_MAP_second_stage.csv",
-          row.names = FALSE)
+## 20. Compute stage-3 person sampling rates rate_d1 through rate_d4 were already computed inside process_one_psu_stage2()
 
-write.csv(qc2_required,
-          "QC_second_stage_required.csv",
-          row.names = FALSE)
+options(scipen = 999)
 
-write.csv(qc2_deterministic_only,
-          "QC_second_stage_deterministic_PSUs.csv",
-          row.names = FALSE)
+stage3 <- sample2_out %>%
+  mutate(
+    # Person-level conditional sampling rates by domain
+    pi3_d1 = qbarbar * f1 / Sij,   # 18-34
+    pi3_d2 = qbarbar * f2 / Sij,   # 35-49
+    pi3_d3 = qbarbar * f3 / Sij,   # 50-64
+    pi3_d4 = qbarbar * f4 / Sij,   # 65+
 
-write.csv(summary_second_stage,
-          "SUMMARY_second_stage.csv",
-          row.names = FALSE)
+    # Expected number of persons selected per domain in this BG
+    exp_selected_d1 = pi3_d1 * Q1_18_34,
+    exp_selected_d2 = pi3_d2 * Q2_35_49,
+    exp_selected_d3 = pi3_d3 * Q3_50_64,
+    exp_selected_d4 = pi3_d4 * Q4_65plus,
+
+    # Total expected workload in this BG (should equal qbarbar for all BGs)
+    exp_workload = exp_selected_d1 + exp_selected_d2 +
+                   exp_selected_d3 + exp_selected_d4,
+
+    # Overall three-stage selection probability for any person in domain d
+    # pi1 * pi2_cond * pi3_d = f_d  (self-weighting verification)
+    overall_pi_d1 = pi1 * pi2_cond * pi3_d1,
+    overall_pi_d2 = pi1 * pi2_cond * pi3_d2,
+    overall_pi_d3 = pi1 * pi2_cond * pi3_d3,
+    overall_pi_d4 = pi1 * pi2_cond * pi3_d4
+  )
+
+## 21. Verify design properties
+
+# Property 1: Self-weighting
+# overall_pi_d should equal f_d exactly for all 40 selected BGs
+cat("=== Self-Weighting Verification ===\n")
+cat("f1 =", f1, "| mean overall_pi_d1 =", mean(stage3$overall_pi_d1), "\n")
+cat("f2 =", f2, "| mean overall_pi_d2 =", mean(stage3$overall_pi_d2), "\n")
+cat("f3 =", f3, "| mean overall_pi_d3 =", mean(stage3$overall_pi_d3), "\n")
+cat("f4 =", f4, "| mean overall_pi_d4 =", mean(stage3$overall_pi_d4), "\n")
+
+cat("Max deviation from f1:", max(abs(stage3$overall_pi_d1 - f1)), "\n")
+cat("Max deviation from f2:", max(abs(stage3$overall_pi_d2 - f2)), "\n")
+cat("Max deviation from f3:", max(abs(stage3$overall_pi_d3 - f3)), "\n")
+cat("Max deviation from f4:", max(abs(stage3$overall_pi_d4 - f4)), "\n")
+
+# Property 2: Equal workload
+# exp_workload should equal qbarbar for all 40 selected BGs
+cat("\n=== Equal Workload Verification ===\n")
+cat("qbarbar =", qbarbar, "\n")
+cat("Min expected workload:", min(stage3$exp_workload), "\n")
+cat("Max expected workload:", max(stage3$exp_workload), "\n")
+cat("Max deviation from qbarbar:", max(abs(stage3$exp_workload - qbarbar)), "\n")
+
+# Property 3: Rate feasibility
+# All domain-specific rates must be strictly less than 1
+cat("\n=== Rate Feasibility Check (all must be <= 1) ===\n")
+cat("Max pi3_d1 (18-34):", max(stage3$pi3_d1), "\n")
+cat("Max pi3_d2 (35-49):", max(stage3$pi3_d2), "\n")
+cat("Max pi3_d3 (50-64):", max(stage3$pi3_d3), "\n")
+cat("Max pi3_d4 (65+):  ", max(stage3$pi3_d4), "\n")
+
+any_violation <- any(stage3$pi3_d1 > 1 | stage3$pi3_d2 > 1 |
+                     stage3$pi3_d3 > 1 | stage3$pi3_d4 > 1)
+cat("Any rate > 1?", any_violation, "\n")
+
+## 22. Stage 3 design summary table
+stage3_summary <- data.frame(
+  domain        = c("18-34", "35-49", "50-64", "65+"),
+  f_d           = c(f1, f2, f3, f4),
+  m_d           = c(m1, m2, m3, m4),
+  resp_rate     = c(r1, r2, r3, r4),
+  n_target      = c(250, 250, 250, 250),
+  pi3_range_min = c(min(stage3$pi3_d1), min(stage3$pi3_d2),
+                    min(stage3$pi3_d3), min(stage3$pi3_d4)),
+  pi3_range_max = c(max(stage3$pi3_d1), max(stage3$pi3_d2),
+                    max(stage3$pi3_d3), max(stage3$pi3_d4))
+)
+
+print(stage3_summary)
+
+## 23. Final output: Stage 3 person sampling rate table
+## One row per selected BG (40 rows total)
+stage3_out <- stage3 %>%
+  select(
+    PSU_ID, component_tracts,
+    SSU_ID, component_bgs,
+    TotAdult18plus,
+    Q1_18_34, Q2_35_49, Q3_50_64, Q4_65plus,
+    Sij, pi1, pi2_cond, pi_joint, base_weight,
+    pi3_d1, pi3_d2, pi3_d3, pi3_d4,
+    exp_selected_d1, exp_selected_d2, exp_selected_d3, exp_selected_d4,
+    exp_workload,
+    overall_pi_d1, overall_pi_d2, overall_pi_d3, overall_pi_d4
+  ) %>%
+  arrange(PSU_ID, SSU_ID)
+
+print(head(stage3_out))
+
+write.csv(stage3_out, "SAMPLE3_stage3_person_rates.csv", row.names = FALSE)
+cat("\nStage 3 output written to SAMPLE3_stage3_person_rates.csv\n")
+cat("Rows (selected BGs):", nrow(stage3_out), "\n")
 ```
 
 
